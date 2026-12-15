@@ -1,0 +1,12 @@
+node_modules/
+.next/
+dist/
+*.tsbuildinfo
+.env
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+coverage/
+uploads/
+*.log

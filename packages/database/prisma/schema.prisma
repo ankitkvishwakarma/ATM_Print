@@ -1,0 +1,32 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "sqlite"
+  url      = "file:./smartprint.db"
+}
+model Printer {
+  id          String   @id @default(cuid())
+  windowsName String   @unique
+  connection  String   @default("UNKNOWN")
+  ipAddress   String?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+}
+model PrintJob {
+  id          String   @id @default(cuid())
+  printerName String
+  status      String   @default("QUEUED")
+  copies      Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(dbgenerated("'1970-01-01T00:00:00Z'")) @updatedAt
+  document    Bytes?
+  pageCount   Int      @default(0)
+  settings    String   @default("{}")
+  message     String?
+  @@index([status, createdAt])
+}
+model AppSetting {
+  key   String @id
+  value String
+}

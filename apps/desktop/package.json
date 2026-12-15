@@ -1,0 +1,23 @@
+{
+  "name": "@smartprint/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/main.cjs",
+  "scripts": {
+    "dev": "pnpm build && electron .",
+    "build": "node build.mjs",
+    "start": "electron .",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@smartprint/print-engine": "workspace:*",
+    "@smartprint/shared": "workspace:*",
+    "pdf-to-printer": "5.8.1",
+    "@smartprint/database": "workspace:*",
+    "@prisma/client": "6.19.0"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "esbuild": "^0.25.12"
+  }
+}

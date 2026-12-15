@@ -1,0 +1,21 @@
+{
+  "name": "@smartprint/print-engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --import tsx --test tests/print.test.ts"
+  },
+  "dependencies": {
+    "@smartprint/shared": "workspace:*",
+    "pdf-to-printer": "5.8.1",
+    "pdf-lib": "^1.17.1"
+  },
+  "devDependencies": {
+    "tsx": "^4.20.6"
+  }
+}

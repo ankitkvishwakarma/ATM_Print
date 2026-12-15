@@ -1,0 +1,28 @@
+{
+  "name": "smartprint",
+  "version": "0.2.0",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "setup": "pnpm db:generate && pnpm db:migrate",
+    "dev": "concurrently -k -n WEB,DESKTOP \"pnpm dev:web\" \"pnpm dev:desktop\"",
+    "dev:web": "pnpm --filter @smartprint/web dev",
+    "dev:desktop": "pnpm --filter @smartprint/desktop dev",
+    "build": "pnpm db:generate && pnpm --filter @smartprint/web build && pnpm --filter @smartprint/desktop build",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm --filter @smartprint/print-engine test",
+    "db:generate": "pnpm --filter @smartprint/database db:generate",
+    "db:migrate": "pnpm --filter @smartprint/database db:migrate",
+    "db:studio": "pnpm --filter @smartprint/database db:studio",
+    "start:web": "pnpm --filter @smartprint/web start",
+    "start:desktop": "pnpm --filter @smartprint/desktop start"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "typescript": "~5.9.3",
+    "@types/node": "^22.19.0"
+  }
+}
