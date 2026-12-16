@@ -7,6 +7,7 @@ const bridge: DesktopBridge = {
   testPrint: settings => ipcRenderer.invoke("printers:test", settings),
   station: () => ipcRenderer.invoke("station:get"),
   enableStation: settings => ipcRenderer.invoke("station:enable",settings),
-  disableStation: () => ipcRenderer.invoke("station:disable")
+  disableStation: () => ipcRenderer.invoke("station:disable"),
+  updateJob: (id, action) => ipcRenderer.invoke("station:update-job", id, action)
 };
 contextBridge.exposeInMainWorld("smartPrint", bridge);

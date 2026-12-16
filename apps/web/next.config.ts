@@ -1,5 +1,7 @@
 import type { NextConfig } from "next";
+import { resolve } from "node:path";
 const config: NextConfig = {
+  outputFileTracingRoot: resolve(__dirname, "../.."),
   transpilePackages: ["@smartprint/shared", "@smartprint/database"],
   serverExternalPackages: ["@prisma/client"],
   poweredByHeader: false,

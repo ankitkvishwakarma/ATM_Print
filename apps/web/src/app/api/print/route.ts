@@ -1,4 +1,5 @@
 import { PDFDocument } from "pdf-lib";
+import { MAX_PRINT_COPIES } from "@smartprint/shared";
 import { MAX_PDF_BYTES, MAX_PAGES, QueueError, authorizeUpload, enqueuePdf } from "@smartprint/database";
 
 export const runtime="nodejs";
@@ -11,6 +12,15 @@ export async function POST(request: Request) {
     await authorizeUpload(code);
     const id=request.headers.get("x-print-id")??"";
     if(!uuid.test(id)) throw new QueueError(400,"Invalid request ID.");
+    const copiesHeader=request.headers.get("x-print-copies");
+    const copies=copiesHeader===null?undefined:Number(copiesHeader);
+    if(copies!==undefined && (!Number.isInteger(copies) || copies<1 || copies>MAX_PRINT_COPIES)) {
+      throw new QueueError(400,`Choose between 1 and ${MAX_PRINT_COPIES} copies.`);
+    }
+    const color=request.headers.get("x-print-color");
+    if(color!==null && color!=="color" && color!=="monochrome") {
+      throw new QueueError(400,"Choose color or black & white.");
+    }
     if(request.headers.get("content-type")!=="application/pdf") throw new QueueError(415,"Upload a PDF file.");
     if(Number(request.headers.get("content-length"))>MAX_PDF_BYTES) throw new QueueError(413,"PDF is larger than 10 MB.");
     const reader=request.body?.getReader();
@@ -32,7 +42,7 @@ export async function POST(request: Request) {
     try { pageCount=(await PDFDocument.load(bytes,{updateMetadata:false})).getPageCount(); }
     catch {throw new QueueError(400,"Invalid or password-protected PDF.");}
     if(pageCount<1||pageCount>MAX_PAGES) throw new QueueError(400,"PDF must have 1–20 pages.");
-    const job=await enqueuePdf({id,code,bytes,pageCount});
+    const job=await enqueuePdf({id,code,bytes,pageCount,copies,monochrome:color===null?undefined:color==="monochrome"});
     return Response.json(job,{status:202,headers:{"Cache-Control":"no-store"}});
   } catch(error) {
     if(error instanceof QueueError) return Response.json({error:error.message},{status:error.status});

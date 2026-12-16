@@ -41,7 +41,7 @@ export async function authorizeUpload(code: string) {
   return station.settings;
 }
 export const jobSelect = { id:true,status:true,pageCount:true,createdAt:true,message:true } as const;
-export async function enqueuePdf(input: { id:string; code:string; bytes: Uint8Array<ArrayBuffer>; pageCount:number }) {
+export async function enqueuePdf(input: { id:string; code:string; bytes: Uint8Array<ArrayBuffer>; pageCount:number; copies?:number; monochrome?:boolean }) {
   await authorizeUpload(input.code);
   return db.$transaction(async tx=>{
     const existing=await tx.printJob.findUnique({where:{id:input.id},select:jobSelect});
@@ -51,21 +51,38 @@ export async function enqueuePdf(input: { id:string; code:string; bytes: Uint8Ar
     const beat=await tx.appSetting.findUnique({where:{key:keys.beat}});
     if(!codeRow?.value || !equalCode(input.code,codeRow.value)) throw new QueueError(403,"Print access changed.");
     if(!settingsRow || !beat || Date.now()-Number(beat.value)>=15000) throw new QueueError(503,"Printing station is offline.");
-    const settings=settingsSchema.parse(JSON.parse(settingsRow.value));
-    if(input.bytes.length>MAX_PDF_BYTES || input.pageCount<1 || input.pageCount>MAX_PAGES || input.pageCount*settings.copies>40) throw new QueueError(400,"Document exceeds print limits.");
+    const defaults=settingsSchema.parse(JSON.parse(settingsRow.value));
+    const settings=settingsSchema.parse({
+      ...defaults,
+      copies:input.copies ?? defaults.copies,
+      monochrome:input.monochrome ?? defaults.monochrome
+    });
+    if(input.bytes.length>MAX_PDF_BYTES || input.pageCount<1 || input.pageCount>MAX_PAGES) throw new QueueError(400,"Document exceeds print limits.");
+    if(input.pageCount*settings.copies>40) throw new QueueError(400,"Choose fewer copies. A job can print up to 40 sides.");
     const active=await tx.printJob.count({where:{status:{in:["QUEUED","PRINTING"]}}});
     const recent=await tx.printJob.count({where:{createdAt:{gte:new Date(Date.now()-3600000)}}});
     if(active>=MAX_ACTIVE || recent>=MAX_HOURLY) throw new QueueError(429,"Station is busy or hourly limit reached. Ask the operator.");
     return tx.printJob.create({data:{id:input.id,printerName:settings.printerName,settings:JSON.stringify(settings),copies:settings.copies,pageCount:input.pageCount,document:input.bytes,status:"QUEUED"},select:jobSelect});
   });
 }
-export async function claimNext() {
+export async function nextQueuedPrinter() {
+  return db.printJob.findFirst({where:{status:"QUEUED",document:{not:null}},orderBy:[{createdAt:"asc"},{id:"asc"}],select:{id:true,printerName:true}});
+}
+export async function claimNext(expectedId?: string) {
   return db.$transaction(async tx=>{
-    const job=await tx.printJob.findFirst({where:{status:"QUEUED",document:{not:null}},orderBy:{createdAt:"asc"}});
-    if(!job) return null;
+    const job=await tx.printJob.findFirst({where:{status:"QUEUED",document:{not:null}},orderBy:[{createdAt:"asc"},{id:"asc"}]});
+    if(!job || (expectedId && job.id!==expectedId)) return null;
     const result=await tx.printJob.updateMany({where:{id:job.id,status:"QUEUED"},data:{status:"PRINTING"}});
     return result.count===1?job:null;
   });
+}
+export async function updateJobByOperator(id:string, action:"cancel"|"resolve") {
+  const cancel=action==="cancel";
+  const result=await db.printJob.updateMany({
+    where:{id,status:cancel?"QUEUED":"NEEDS_REVIEW"},
+    data:{status:cancel?"CANCELLED":"REVIEWED",document:null,message:cancel?"Cancelled by the shop operator.":"Reviewed by the shop operator. Contact the shop for the outcome."}
+  });
+  if(!result.count) throw new Error("Job status changed. Refresh the queue and check the latest status.");
 }
 export async function finishJob(id:string, status:"SUBMITTED"|"NEEDS_REVIEW", message:string) {
   await db.printJob.update({where:{id},data:{status,message,document:null}});
@@ -75,6 +92,12 @@ export async function recoverJobs() {
   await db.printJob.updateMany({where:{status:"QUEUED",createdAt:{lt:new Date(Date.now()-3600000)}},data:{status:"NEEDS_REVIEW",message:"Expired while station was offline.",document:null}});
 }
 export async function recentJobs() {
-  return (await db.printJob.findMany({orderBy:{createdAt:"desc"},take:15,select:jobSelect})).map(j=>({...j,createdAt:j.createdAt.toISOString()}));
+  const active = ["QUEUED", "PRINTING"];
+  const [queue, history] = await db.$transaction([
+    db.printJob.findMany({ where: { status: { in: active } }, orderBy: { createdAt: "asc" }, select: jobSelect }),
+    db.printJob.findMany({ where: { status: { notIn: active } }, orderBy: { createdAt: "desc" }, take: 15, select: jobSelect })
+  ]);
+  return [...queue, ...history.slice(0, Math.max(0, 15 - queue.length))]
+    .map(job => ({ ...job, createdAt: job.createdAt.toISOString() }));
 }
 export async function getJob(id:string) {return db.printJob.findUnique({where:{id},select:jobSelect});}

@@ -18,7 +18,8 @@
     "db:migrate": "pnpm --filter @smartprint/database db:migrate",
     "db:studio": "pnpm --filter @smartprint/database db:studio",
     "start:web": "pnpm --filter @smartprint/web start",
-    "start:desktop": "pnpm --filter @smartprint/desktop start"
+    "start:desktop": "pnpm --filter @smartprint/desktop start",
+    "start:station": "pnpm --filter @smartprint/desktop start:station"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",

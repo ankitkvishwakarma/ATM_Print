@@ -1,6 +1,28 @@
 # SmartPrint — Customer upload & auto-print (v0.2)
 
-Single shop, one Windows PC and one installed USB or LAN printer. No payment integration. Customers upload PDFs from a phone on the same trusted network; the running Electron application automatically submits jobs to the Windows printer. This is a local MVP source project, not an installed EXE.
+Single shop, one Windows PC and one installed USB or LAN printer. Customers upload PDFs from a phone on the shop Wi-Fi. The running Electron application submits jobs to the Windows printer.
+
+## Install the Windows station
+
+Install Node.js 24 LTS, pnpm 11.25.0 and the printer's Windows driver. In PowerShell from the project folder, run:
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\install-smartprint.ps1
+```
+
+The installer builds the station and adds a SmartPrint Start menu shortcut. The shortcut starts Electron and its local web server together. Use it after closing any development instance on port 3100. The station database is stored in `%LOCALAPPDATA%\SmartPrint\data`. Close SmartPrint before installing an update.
+
+### Encrypted customer uploads
+
+For shop use, set a DNS name or fixed address that customer phones can reach and provide a certificate matching that name or address that the phones already trust. Create `%LOCALAPPDATA%\SmartPrint\station-config.cmd` with these three settings, then reopen SmartPrint.
+
+```bat
+set "SMARTPRINT_HTTPS_ORIGIN=https://print.example.com:3443"
+set "SMARTPRINT_TLS_CERT=C:\path\to\certificate-chain.pem"
+set "SMARTPRINT_TLS_KEY=C:\path\to\private-key.pem"
+```
+
+Choose a free HTTPS port other than 3100 and allow that port on the private shop network. Customer links and QR codes use this HTTPS origin. The desktop's HTTP connection stays on Windows loopback. The default HTTP setup is for trusted local tests.
 
 ## Windows setup
 
@@ -21,9 +43,9 @@ The first install downloads Electron, Prisma tooling and other dependencies. If 
 1. In Electron, refresh printers and select the physical USB or LAN printer.
 2. Select defaults (one copy, black & white, A4, single-sided recommended). Submit a test print to confirm.
 3. Click **Enable automatic customer printing**. The operator's defaults are saved for new jobs.
-4. Copy a customer link from the station panel. Pick the IP matching your shop network. The link contains a random access code; share only with trusted test customers.
+4. Copy the customer link or scan its QR code. With multiple IP addresses, choose the one on the shop network.
 5. Connect the phone to the same trusted Wi-Fi as the Windows PC. Open the link in its browser.
-6. Select a PDF and press **Upload & print**. No approval or payment required.
+6. Select a PDF, JPG, JPEG or PNG and choose the number of copies and Color or Black & White. Press **Preview file** to check the selection, then **Confirm & print** to send the job. The preview stays in the customer browser until confirmation. Each photo fits on one sheet using the shop's paper size and orientation.
 7. The job enters SQLite, the Electron worker claims it automatically (polls every second), writes a temporary PDF, submits it to the selected installed Windows printer, and updates the status.
 8. Customer sees Queued → Printing → Submitted. Operator will see the same job in the station panel. Verify physical paper output.
 
@@ -37,13 +59,14 @@ Install the printer in Windows Settings > Bluetooth & devices > Printers & scann
 
 ## Limits and safety
 
-- PDF only; max 10 MB, 20 pages, and 40 printed sides per job. One station token, max 10 active and 20 new jobs per hour.
+- PDF, JPG, JPEG or PNG up to 10 MB. A job can have up to 20 pages and 40 printed sides. One station token, max 10 active and 20 new jobs per hour.
 - The operator must explicitly enable customer access once. Pause new uploads revokes the link; already queued jobs continue. Re-enable with changed defaults to create a new link.
-- No customer-supplied printer name/path/command. The shop config controls copies, color, paper and sides. Only trusted PDFs and a private test network; local HTTP is not encrypted.
-- A persistent queue and random request IDs protect normal in-page network retries. Refreshing the page or selecting the PDF again creates a new request and may print again. Do not retry a job with uncertain status before checking physical queue.
+- Customers can choose 1–5 copies and Color or Black & White, subject to the 40-side limit per job. The shop controls the printer, paper size, sides and orientation.
+- The same browser tab restores the last job ID after refresh and reconnects to its status. If an upload is unconfirmed, select the same PDF to retry with that ID.
+- When Windows reports the selected printer as unavailable, the station holds queued jobs. Cancel is available until the worker claims a job. For uncertain submissions, check the Windows queue and paper output before marking the job reviewed or asking for a fresh upload.
 - On restart, interrupted PRINTING jobs become NEEDS_REVIEW; expired queued jobs are cleared. Previously enabled station config persists. Jobs are not marked physically completed: SUBMITTED means the print driver command returned. Failed/uncertain jobs require human review, not automatic reprint.
-- PDF bytes are logically removed from SQLite on submission/review; SQLite may retain remnants on disk. Temporary files are deleted after submission unless the process crashes. Do not use confidential documents without a production privacy and retention design.
-- The desktop process must remain open. Closing it stops the worker. Admission detects a stale heartbeat after 15 seconds. No live payment, customer account, HTTPS, signed installer, auto-start or public tunnel included.
+- PDF bytes are logically removed from SQLite after cancellation, submission, or when a job needs review. SQLite may retain remnants on disk. The desktop removes temporary PDFs after submission and clears its dedicated print-spool directory on startup after a crash.
+- Keep the desktop process open to accept and print jobs. The station detects a stale worker heartbeat after 15 seconds.
 
 ## Commands
 
@@ -56,9 +79,10 @@ Install the printer in Windows Settings > Bluetooth & devices > Printers & scann
 | pnpm build | Build Next.js + Electron bundles |
 | pnpm start:web | Start built Next app |
 | pnpm start:desktop | Open built Electron in another terminal |
+| pnpm start:station | Open built Electron and let it launch the built web server |
 | pnpm db:studio | View local database |
 
-SQLite is stored in packages/database/prisma/smartprint.db. Reuse an earlier dev database by copying it before setup; the second migration adds queue document fields. For installed EXE deployment a writable app-data location and server supervision still need implementation.
+The source development database is `packages/database/prisma/smartprint.db`. For development, back up any earlier database before running setup.
 
 ## Layout
 

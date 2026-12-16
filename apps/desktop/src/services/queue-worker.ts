@@ -1,16 +1,21 @@
 import { networkInterfaces } from "node:os";
-import { claimNext, finishJob, heartbeat, recoverJobs, stopHeartbeat, stationConfig, enableStation, disableStation, recentJobs } from "@smartprint/database";
+import { claimNext, finishJob, heartbeat, recoverJobs, stopHeartbeat, stationConfig, enableStation, disableStation, recentJobs, nextQueuedPrinter, updateJobByOperator } from "@smartprint/database";
 import type { StationSnapshot } from "@smartprint/shared";
 import type { PrintService } from "@smartprint/print-engine";
+import QRCode from "qrcode";
 
 export class QueueWorker {
   private timer?: ReturnType<typeof setInterval>;
   private beatTimer?: ReturnType<typeof setInterval>;
   private active=false;
   private stopping=false;
+  private queueMessage: string | null = null;
+  private checkAgainAt = 0;
+  private qrCache?: { key: string; images: Record<string, string> };
   constructor(private service:PrintService) {}
   async start() {
     if(process.platform!=="win32") return;
+    await this.service.clearTemporaryDocuments();
     await recoverJobs();
     await heartbeat();
     this.beatTimer=setInterval(()=>{if(!this.stopping) void heartbeat().catch(console.error);},4000);
@@ -22,7 +27,20 @@ export class QueueWorker {
     this.active=true;
     try {
       if(this.service.isBusy) return;
-      const job=await claimNext();
+      const next=await nextQueuedPrinter();
+      if(!next) {this.queueMessage=null;return;}
+      if(Date.now()<this.checkAgainAt) return;
+      let available=false;
+      try {available=await this.service.isPrinterAvailable(next.printerName);}
+      catch(error) {console.error("Unable to check printer status:",error);}
+      if(this.stopping) return;
+      if(!available) {
+        this.queueMessage=`Queue on hold. Check ${next.printerName} in Windows.`;
+        this.checkAgainAt=Date.now()+4000;
+        return;
+      }
+      this.queueMessage=null;
+      const job=await claimNext(next.id);
       if(!job) return;
       try {
         if(!job.document) throw new Error("Missing PDF.");
@@ -37,10 +55,20 @@ export class QueueWorker {
   }
   async snapshot():Promise<StationSnapshot> {
     const station=await stationConfig();
-    const urls=Object.values(networkInterfaces()).flatMap(n=>n??[])
+    const localUrls=Object.values(networkInterfaces()).flatMap(n=>n??[])
       .filter(n=>n.family==="IPv4"&&!n.internal)
       .map(n=>"http://"+n.address+":3100/print");
-    return {enabled:!!station.code&&station.online&&!!station.settings,settings:station.settings,code:station.code||null,urls:[...new Set(urls)],jobs:await recentJobs()};
+    const publicOrigin=process.env.SMARTPRINT_HTTPS_ORIGIN;
+    const urls=publicOrigin?[new URL("/print",publicOrigin).href]:[...new Set(localUrls)];
+    const key=JSON.stringify([station.code,urls]);
+    if(this.qrCache?.key!==key) {
+      const code=station.code;
+      const images=code?Object.fromEntries(await Promise.all(urls.map(async url=>[
+        url,await QRCode.toDataURL(url+"#code="+code,{width:220})
+      ]))):{};
+      this.qrCache={key,images};
+    }
+    return {enabled:!!station.code&&station.online&&!!station.settings,settings:station.settings,code:station.code||null,urls,customerQrCodes:this.qrCache.images,jobs:await recentJobs(),queueMessage:this.queueMessage};
   }
   async enable(input:unknown) {
     if(process.platform!=="win32") throw new Error("Windows required.");
@@ -51,5 +79,9 @@ export class QueueWorker {
     return this.snapshot();
   }
   async disable() {await disableStation();return this.snapshot();}
+  async updateJob(id:string, action:"cancel"|"resolve") {
+    await updateJobByOperator(id,action);
+    return this.snapshot();
+  }
   async stop() {this.stopping=true;if(this.timer)clearInterval(this.timer);if(this.beatTimer)clearInterval(this.beatTimer);await stopHeartbeat();}
 }
